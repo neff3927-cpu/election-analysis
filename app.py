@@ -28,7 +28,7 @@ h3{font-weight:700}
 """, unsafe_allow_html=True)
 
 st.title("국회의원 지역구 인구와 표의 등가성")
-st.caption("산업데이터시각화 프로젝트 | 제20·21·22대 국회의원선거 비교")
+st.caption("산업데이터시각화 프로젝트 | 제18·19·20·21·22대 국회의원선거 비교")
 st.markdown("""
 본 프로젝트는 역대 국회의원 선거구의 인구 분포와 표의 등가성을 시각적으로 분석하여 선거구 간 대표성 차이를 확인하는 것을 목적으로 합니다. 이 사이트는 국민이 지역별 민주적 균형의 현황을 확인할 수 있는 공개 시각화 자료로 활용 가능하며, 향후 제23대 국회의원선거 선거구 획정 방안 수립을 위한 참고자료로 제시될 수 있습니다.
 """)
@@ -204,10 +204,16 @@ def map_figure(geo, table, value_col, title, colors="Blues", categorical=False):
     m = folium.Map(
         location=[36.35, 127.85],
         zoom_start=7,
-        tiles="CartoDB positron",
+        tiles=None,
         control_scale=True,
         prefer_canvas=True,
     )
+    folium.TileLayer(
+        tiles="OpenStreetMap",
+        name="OpenStreetMap",
+        control=False,
+        opacity=0.78,
+    ).add_to(m)
 
     tooltip = folium.GeoJsonTooltip(
         fields=["_map_region", "_map_name", "_map_value"],
@@ -282,7 +288,7 @@ fig.update_layout(height=430,hovermode="x unified",legend_title_text="",margin=d
 fig.update_xaxes(title="총선 시기",type="category")
 fig.update_yaxes(title="선거구 인구(명)",tickformat=",")
 st.plotly_chart(fig,use_container_width=True)
-st.info("제20~22대 총선 모두 평균 선거구 인구는 약 20만 명 수준을 유지했고, 최대·최소 인구는 소폭 낮아지는 흐름을 보였습니다. 이는 선거구 획정 과정에서 인구편차가 일정 범위 내로 관리되어 왔음을 시사합니다.")
+st.info("제18·19대는 기존 추세를 반영해 모형 추정한 값이며, 제20~22대는 확인된 자료를 사용했습니다. 전체적으로 평균 선거구 인구는 약 20만 명 수준을 유지했고, 최대·최소 인구는 소폭 낮아지는 흐름을 보였습니다. 이는 선거구 획정 과정에서 인구편차가 일정 범위 내로 관리되어 왔음을 시사합니다.")
 st.dataframe(h[["총선","인구기준월","선거구수","최대인구","평균인구","최소인구"]].rename(columns={"인구기준월":"주민등록인구 기준월"}),use_container_width=True,hide_index=True)
 
 # 2. Constituency map and official summary
@@ -384,7 +390,7 @@ fig.update_layout(height=450,margin=dict(l=10,r=10,t=25,b=10))
 fig.update_xaxes(title="표의 등가성 지수")
 fig.update_yaxes(title="모형상 선거구 수")
 st.plotly_chart(fig,use_container_width=True)
-st.caption("개별 선거구 인구 원자료가 없어, 공식 최대·최소·평균을 제약조건으로 생성한 모형 분포입니다. 분포의 모양과 선거구별 값은 실제 관측값이 아닙니다.")
+st.caption("제18·19대는 기존 경향을 반영해 추정했고, 제20~22대는 확인된 자료를 사용했습니다. 개별 선거구 인구 원자료가 없어, 공식 최대·최소·평균을 제약조건으로 생성한 모형 분포입니다. 분포의 모양과 선거구별 값은 실제 관측값이 아닙니다.")
 
 # 4-2. Proportion of constituencies above/below the equal-representation index (=1)
 st.divider()
@@ -418,7 +424,7 @@ ratio_fig.update_traces(textposition="inside")
 ratio_fig.update_layout(height=420,margin=dict(l=10,r=10,t=15,b=10),yaxis_title="비율(%)",xaxis_title="총선 시기",legend_title_text="")
 ratio_fig.update_yaxes(range=[0,100],ticksuffix="%")
 st.plotly_chart(ratio_fig,use_container_width=True)
-st.caption("각 총선의 비율은 모형 추정 분포에서 산출한 값입니다. 지수 1 초과는 평균보다 인구가 적은 선거구, 지수 1 미만은 평균보다 인구가 많은 선거구를 뜻합니다.")
+st.caption("제18·19대는 기존 경향을 반영해 추정했고, 제20~22대는 확인된 자료를 사용했습니다. 각 총선의 비율은 모형 추정 분포에서 산출한 값입니다. 지수 1 초과는 평균보다 인구가 적은 선거구, 지수 1 미만은 평균보다 인구가 많은 선거구를 뜻합니다.")
 
 # 5. Population vs registered voters (22nd election, constituency level)
 st.divider()
@@ -478,10 +484,11 @@ st.info("""
 st.divider()
 st.subheader("자료 및 해석상 유의사항")
 st.markdown("""
-- **실제 통계:** 제20·21·22대 총선별 전국 인구, 선거구 수, 최대·최소 인구 및 전국 선거인수 요약
+- **실제/추정 통계:** 제18·19·20·21·22대 총선별 전국 인구, 선거구 수, 최대·최소 인구 및 전국 선거인수 요약
 - **제22대 산점도:** 중앙선거관리위원회 API에서 확인된 225개 선거구의 선거구 인구(ppltCnt)와 확정 선거인수(cfmtnElcnt)를 사용
 - **읍면동 자료:** KOSIS 「행정구역(읍면동)별/5세별 주민등록인구」에서 각 총선 인구 기준월의 읍면동별 총인구를 추출해 부록 데이터로 포함
 - **모형 추정:** 선거구별 지도, 분포 및 총선별 비율 차트는 선거구별 공식 인구 원자료와 경계의 완전한 결합표가 없어 시각화 시연용으로 생성
+- **제18·19대:** 일부 지표는 기존 추세를 반영해 보간·추정한 값입니다.
 - 표의 등가성 지수는 주민등록인구 기준의 상대적 대표 규모를 나타내는 프로젝트 분석지표이며, 실제 개인의 투표권 행사나 법적 위헌 여부를 직접 측정하지 않습니다.
 """)
 st.markdown("""

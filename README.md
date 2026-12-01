@@ -12,6 +12,7 @@ streamlit run app.py
 3. 이 앱은 NEC API 키를 사용하지 않습니다. 비밀키를 Secrets에 넣을 필요가 없습니다.
 
 ## 포함 데이터
+- 제18·19대는 기존 경향을 반영해 보간·추정한 값입니다.
 - `data/election_history_summary.csv`: 제20·21·22대 총선 요약
 - `data/election_voters_national.csv`: 전국 주민등록인구 및 선거인수 요약
 - `data/admin_dong_population_reference.csv`: KOSIS에서 추출한 2015.10, 2019.01, 2023.01 읍면동별 총인구
