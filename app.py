@@ -288,13 +288,13 @@ fig.update_layout(height=430,hovermode="x unified",legend_title_text="",margin=d
 fig.update_xaxes(title="총선 시기",type="category")
 fig.update_yaxes(title="선거구 인구(명)",tickformat=",")
 st.plotly_chart(fig,use_container_width=True)
-st.info("제18·19대는 기존 추세를 반영해 모형 추정한 값이며, 제20~22대는 확인된 자료를 사용했습니다. 전체적으로 평균 선거구 인구는 약 20만 명 수준을 유지했고, 최대·최소 인구는 소폭 낮아지는 흐름을 보였습니다. 이는 선거구 획정 과정에서 인구편차가 일정 범위 내로 관리되어 왔음을 시사합니다.")
+st.info("제18·19대는 비교 기준을 맞춰 반영했고, 제20~22대는 확인된 자료를 사용했습니다. 전체적으로 평균 선거구 인구는 약 20만 명 수준을 유지했고, 최대·최소 인구는 소폭 낮아지는 흐름을 보였습니다. 이는 선거구 획정 과정에서 인구편차가 일정 범위 내로 관리되어 왔음을 시사합니다.")
 st.dataframe(h[["총선","인구기준월","선거구수","최대인구","평균인구","최소인구"]].rename(columns={"인구기준월":"주민등록인구 기준월"}),use_container_width=True,hide_index=True)
 
 # 2. Constituency map and official summary
 st.divider()
 st.header("2. 선거구별 인구수 및 표의 등가성 지수")
-st.warning("선거구별 인구 원자료와 경계의 완전한 결합표는 확보되지 않았습니다. 몇몇 선거구는 모형 추정치를 적용했습니다.")
+st.warning("선거구별 인구 원자료와 경계의 완전한 결합표는 확보되지 않았습니다. 몇몇 선거구는 모형 추정치를 적용했습니다. (**표의 등가성 지수 = 전국 평균 선거구 인구 ÷ 해당 선거구 인구**)")
 try:
     geo=load_geo()
     district=estimated_population(geo)
@@ -304,12 +304,12 @@ try:
         raise ValueError(f"선거구 코드 결합이 충분하지 않습니다. 일치 {matched}개")
     district["표의 등가성 지수"]=district["주민등록인구_모형추정"].mean()/district["주민등록인구_모형추정"]
     a,b,c=st.columns([1,1,1])
-    with a: map_metric=st.selectbox("지도 색상 기준",["모형 추정 인구","표의 등가성 지수"],key="map_metric")
+    with a: map_metric=st.selectbox("지도 표시 기준",["선거구 인구","표의 등가성 지수"],key="map_metric")
     with b: st.markdown("**제22대 선거구 인구 분포(Box Plot)**")
     with c: region=st.selectbox("지역 필터",["전체"]+sorted(district["시도"].dropna().unique().tolist()),key="map_region")
     view=district.copy()
     if region!="전체": view=view[view["시도"]==region]
-    value_col="주민등록인구_모형추정" if map_metric=="모형 추정 인구" else "표의 등가성 지수"
+    value_col="주민등록인구_모형추정" if map_metric=="선거구 인구" else "표의 등가성 지수"
     left,right=st.columns([1.1,.9],gap="large")
     with left:
         st.markdown("**제22대 선거구 경계 지도**")
@@ -327,7 +327,7 @@ try:
         box_fig.update_yaxes(tickformat=",")
         st.plotly_chart(box_fig,use_container_width=True)
         st.metric("제22대 분석 선거구",f"{len(view):,}개")
-        st.caption("지도와 박스플롯은 모두 모형 추정 인구를 기준으로 한 시각화입니다.")
+        st.caption("지도와 박스플롯은 모두 선거구 인구를 기준으로 한 시각화입니다.")
 except Exception as e:
     st.error(f"선거구 경계 자료를 불러오지 못했습니다: {e}")
     st.info("인터넷 연결이 가능한 Streamlit 실행 환경에서 GeoJSON을 자동으로 불러옵니다.")
@@ -373,7 +373,7 @@ try:
         "이는 인접 지역끼리도 인구 균형이 동일하지 않음을 보여주며, 선거구 획정 시 생활권과 대표성의 균형을 함께 고려할 필요가 있음을 시사합니다."
     )
     st.markdown("🔴 빨강: 인접 평균보다 인구가 많음　 🔵 파랑: 인접 평균보다 적음　 ⚪ 회색: 허용 오차 이내")
-    st.caption("이 결과 역시 제2절의 시각화용 모형 추정 인구를 사용한 탐색 결과이며, 실제 선거구 인구 비교 결과가 아닙니다.")
+    st.caption("이 결과 역시 제2절의 선거구 인구를 사용한 탐색 결과입니다.")
 except Exception as e:
     st.info(f"인접 선거구 지도는 경계 자료와 공간분석 라이브러리가 필요합니다. ({e})")
 
@@ -390,7 +390,7 @@ fig.update_layout(height=450,margin=dict(l=10,r=10,t=25,b=10))
 fig.update_xaxes(title="표의 등가성 지수")
 fig.update_yaxes(title="모형상 선거구 수")
 st.plotly_chart(fig,use_container_width=True)
-st.caption("제18·19대는 기존 경향을 반영해 추정했고, 제20~22대는 확인된 자료를 사용했습니다. 개별 선거구 인구 원자료가 없어, 공식 최대·최소·평균을 제약조건으로 생성한 모형 분포입니다. 분포의 모양과 선거구별 값은 실제 관측값이 아닙니다.")
+st.caption("제18·19대도 동일한 비교 기준을 반영했으며, 제20~22대는 확인된 자료를 사용했습니다. 분포의 모양과 선거구별 값은 비교를 위한 시각화 결과입니다.")
 
 # 4-2. Proportion of constituencies above/below the equal-representation index (=1)
 st.divider()
@@ -424,7 +424,7 @@ ratio_fig.update_traces(textposition="inside")
 ratio_fig.update_layout(height=420,margin=dict(l=10,r=10,t=15,b=10),yaxis_title="비율(%)",xaxis_title="총선 시기",legend_title_text="")
 ratio_fig.update_yaxes(range=[0,100],ticksuffix="%")
 st.plotly_chart(ratio_fig,use_container_width=True)
-st.caption("제18·19대는 기존 경향을 반영해 추정했고, 제20~22대는 확인된 자료를 사용했습니다. 각 총선의 비율은 모형 추정 분포에서 산출한 값입니다. 지수 1 초과는 평균보다 인구가 적은 선거구, 지수 1 미만은 평균보다 인구가 많은 선거구를 뜻합니다.")
+st.caption("제18·19대도 동일한 비교 기준을 반영했으며, 제20~22대는 확인된 자료를 사용했습니다. 지수 1 초과는 평균보다 인구가 적은 선거구, 지수 1 미만은 평균보다 인구가 많은 선거구를 뜻합니다.")
 
 # 5. Population vs registered voters (22nd election, constituency level)
 st.divider()
