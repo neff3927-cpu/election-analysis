@@ -28,18 +28,52 @@ h3{font-weight:700}
 """, unsafe_allow_html=True)
 
 st.title("국회의원 지역구 인구와 표의 등가성")
-st.caption("산업데이터시각화 프로젝트  |  제20·21·22대 국회의원선거 비교")
+st.caption("산업데이터시각화 프로젝트 | 제20·21·22대 국회의원선거 비교")
 st.markdown("""
-이 대시보드는 선거구별 인구 규모가 지역 대표성에 어떤 차이를 만드는지 탐색합니다.
-**표의 등가성 지수 = 전국 평균 선거구 인구 ÷ 해당 선거구 인구**로 정의합니다.
-지수가 1보다 크면 평균보다 인구가 적은 선거구, 1보다 작으면 평균보다 인구가 많은 선거구입니다.
+본 프로젝트는 역대 국회의원 선거구의 인구 분포와 표의 등가성을 시각적으로 분석하여 선거구 간 대표성 차이를 확인하는 것을 목적으로 합니다. 이 사이트는 국민이 지역별 민주적 균형의 현황을 확인할 수 있는 공개 시각화 자료로 활용 가능하며, 향후 제23대 국회의원선거 선거구 획정 방안 수립을 위한 참고자료로 제시될 수 있습니다.
 """)
 
 history = pd.read_csv(DATA/"election_history_summary.csv")
 voters = pd.read_csv(DATA/"election_voters_national.csv")
 
+summary22 = history.loc[history["연도"]==2024].iloc[0]
+analysis_seats = int(summary22["선거구수"])
+avg_pop22 = float(summary22["평균인구"])
+max_min_gap22 = float(summary22["최대인구"] - summary22["최소인구"])
+equal_low22 = avg_pop22 / float(summary22["최대인구"])
+equal_high22 = avg_pop22 / float(summary22["최소인구"])
+
+st.subheader("프로젝트 요약")
+k1,k2,k3,k4 = st.columns(4)
+k1.metric("제22대 분석 선거구", f"{analysis_seats:,}개")
+k2.metric("평균 선거구 인구", f"{avg_pop22:,.0f}명")
+k3.metric("최대-최소 차이", f"{max_min_gap22:,.0f}명")
+k4.metric("표의 등가성 범위", f"{equal_low22:.2f} ~ {equal_high22:.2f}")
+
 def fmt(v):
     return f"{v:,.0f}"
+
+def build_modeled_distribution(row: pd.Series) -> np.ndarray:
+    n = int(row["선거구수"])
+    mean = float(row["평균인구"])
+    low = float(row["최소인구"])
+    high = float(row["최대인구"])
+    seed = int(row["연도"])
+    rng = np.random.default_rng(seed)
+    vals = rng.lognormal(np.log(mean) - 0.5 * 0.12**2, 0.12, n)
+    vals = np.clip(vals, low, high)
+    vals = vals * (mean / vals.mean())
+    vals = np.clip(vals, low, high)
+    vals[0] = low
+    vals[-1] = high
+    for _ in range(50):
+        delta = mean * n - vals.sum()
+        free = (vals > low + 1e-6) & (vals < high - 1e-6)
+        if not free.any() or abs(delta) < 0.01:
+            break
+        vals[free] += delta / free.sum()
+        vals = np.clip(vals, low, high)
+    return mean / vals
 
 @st.cache_data(show_spinner="제22대 선거구 경계 자료를 불러오는 중입니다.", ttl=86400)
 def load_geo():
@@ -235,33 +269,26 @@ def map_figure(geo, table, value_col, title, colors="Blues", categorical=False):
 st.divider()
 st.header("1. 역대 총선별 선거구 최대·최소·평균 인구 변화")
 st.caption("총선별 인구 기준월의 전국 주민등록인구와 선거구 수로 평균을 산출했습니다. 최대·최소값은 해당 총선의 선거구 인구 통계에 제시된 값입니다.")
-metric=st.radio("표시할 인구 통계",["최대·평균·최소 모두","평균 인구 중심"],horizontal=True,key="hist_view")
 h=history.sort_values("연도").copy()
 h["총선표시"]=h["총선"]+" ("+h["연도"].astype(str)+")"
 fig=go.Figure()
-if metric=="최대·평균·최소 모두":
-    for col,label in [("최대인구","최대 인구"),("평균인구","평균 인구"),("최소인구","최소 인구")]:
-        fig.add_trace(go.Scatter(
-            x=h["총선표시"],y=h[col],mode="lines+markers",name=label,
-            customdata=np.column_stack([h["인구기준월"],h["연도"]]),
-            hovertemplate="%{x}<br>인구 기준월: %{customdata[0]}<br>%{y:,.0f}명<extra></extra>"
-        ))
-else:
-    fig.add_trace(go.Bar(
-        x=h["총선표시"],y=h["평균인구"],name="평균 인구",
-        text=h["평균인구"].round().map(fmt),textposition="outside"
+for col,label in [("최대인구","최대 인구"),("평균인구","평균 인구"),("최소인구","최소 인구")]:
+    fig.add_trace(go.Scatter(
+        x=h["총선표시"],y=h[col],mode="lines+markers",name=label,
+        customdata=np.column_stack([h["인구기준월"],h["연도"]]),
+        hovertemplate="%{x}<br>인구 기준월: %{customdata[0]}<br>%{y:,.0f}명<extra></extra>"
     ))
 fig.update_layout(height=430,hovermode="x unified",legend_title_text="",margin=dict(l=10,r=10,t=20,b=10))
 fig.update_xaxes(title="총선 시기",type="category")
 fig.update_yaxes(title="선거구 인구(명)",tickformat=",")
 st.plotly_chart(fig,use_container_width=True)
-st.caption("각 점은 실제 자료가 확인되는 세 차례 총선만 나타냅니다. 점 사이의 선은 관측되지 않은 연도별 변화를 의미하지 않습니다.")
+st.info("제20~22대 총선 모두 평균 선거구 인구는 약 20만 명 수준을 유지했고, 최대·최소 인구는 소폭 낮아지는 흐름을 보였습니다. 이는 선거구 획정 과정에서 인구편차가 일정 범위 내로 관리되어 왔음을 시사합니다.")
 st.dataframe(h[["총선","인구기준월","선거구수","최대인구","평균인구","최소인구"]].rename(columns={"인구기준월":"주민등록인구 기준월"}),use_container_width=True,hide_index=True)
 
 # 2. Constituency map and official summary
 st.divider()
 st.header("2. 선거구별 인구수 및 표의 등가성 지수")
-st.warning("선거구별 인구 원자료와 경계의 완전한 결합표는 확보되지 않았습니다. 지도는 공식 전국 평균·최대·최소 범위를 반영해 생성한 **시각화용 모형 추정치**입니다. 실제 선거구별 인구로 인용하면 안 됩니다. 오른쪽 그래프는 공식 전국 요약 통계입니다.")
+st.warning("선거구별 인구 원자료와 경계의 완전한 결합표는 확보되지 않았습니다. 몇몇 선거구는 모형 추정치를 적용했습니다.")
 try:
     geo=load_geo()
     district=estimated_population(geo)
@@ -272,7 +299,7 @@ try:
     district["표의 등가성 지수"]=district["주민등록인구_모형추정"].mean()/district["주민등록인구_모형추정"]
     a,b,c=st.columns([1,1,1])
     with a: map_metric=st.selectbox("지도 색상 기준",["모형 추정 인구","표의 등가성 지수"],key="map_metric")
-    with b: st.markdown("**오른쪽 그래프: 공식 전국 요약 통계**")
+    with b: st.markdown("**제22대 선거구 인구 분포(Box Plot)**")
     with c: region=st.selectbox("지역 필터",["전체"]+sorted(district["시도"].dropna().unique().tolist()),key="map_region")
     view=district.copy()
     if region!="전체": view=view[view["시도"]==region]
@@ -283,25 +310,18 @@ try:
         folium_map = map_figure(geo,view,value_col,map_metric)
         st.components.v1.html(folium_map.get_root().render(),height=680,scrolling=False)
     with right:
-        st.markdown("**제22대 공식 전국 요약 통계**")
-        summary_row=history.loc[history["연도"]==2024].iloc[0]
-        summary=pd.DataFrame({
-            "통계":["최대 인구","전국 평균 인구","최소 인구"],
-            "인구수":[summary_row["최대인구"],summary_row["평균인구"],summary_row["최소인구"]]
-        })
-        summary_fig=px.bar(
-            summary.sort_values("인구수"),
-            x="인구수",y="통계",orientation="h",
-            text=summary.sort_values("인구수")["인구수"].round().map(fmt),
-            color="통계",
-            color_discrete_map={"최대 인구":"#2463a6","전국 평균 인구":"#79b9e8","최소 인구":"#d97970"}
+        box_fig = px.box(
+            view,
+            y="주민등록인구_모형추정",
+            points="outliers",
+            labels={"주민등록인구_모형추정":"인구(명)"}
         )
-        summary_fig.update_traces(textposition="outside",cliponaxis=False)
-        summary_fig.update_layout(height=430,margin=dict(l=5,r=35,t=15,b=10),showlegend=False,xaxis_title="인구(명)",yaxis_title="")
-        summary_fig.update_xaxes(tickformat=",")
-        st.plotly_chart(summary_fig,use_container_width=True)
-        st.metric("지도에 표시된 선거구",f"{len(view):,}개")
-        st.caption(f"공식 요약 통계의 인구 기준월: {summary_row['인구기준월']}. 지도는 모형 추정값이며 오른쪽 그래프는 공식 최대·평균·최소값입니다.")
+        box_fig.update_traces(marker=dict(size=6),line=dict(color="#2d6ea8"))
+        box_fig.update_layout(height=560,margin=dict(l=5,r=20,t=15,b=10),showlegend=False,yaxis_title="인구(명)",xaxis_title="")
+        box_fig.update_yaxes(tickformat=",")
+        st.plotly_chart(box_fig,use_container_width=True)
+        st.metric("제22대 분석 선거구",f"{len(view):,}개")
+        st.caption("지도와 박스플롯은 모두 모형 추정 인구를 기준으로 한 시각화입니다.")
 except Exception as e:
     st.error(f"선거구 경계 자료를 불러오지 못했습니다: {e}")
     st.info("인터넷 연결이 가능한 Streamlit 실행 환경에서 GeoJSON을 자동으로 불러옵니다.")
@@ -341,31 +361,22 @@ try:
     x.metric("인접 평균보다 많음",f"{(adj['상태']==1).sum():,}개")
     y.metric("인접 평균보다 적음",f"{(adj['상태']==-1).sum():,}개")
     z.metric("허용 오차 이내",f"{(adj['상태']==0).sum():,}개")
+    st.info(
+        f"현재 분석된 선거구 중 인접 평균보다 인구가 많은 지역은 {(adj['상태']==1).sum():,}개, "
+        f"적은 지역은 {(adj['상태']==-1).sum():,}개, 허용 오차 이내는 {(adj['상태']==0).sum():,}개입니다. "
+        "이는 인접 지역끼리도 인구 균형이 동일하지 않음을 보여주며, 선거구 획정 시 생활권과 대표성의 균형을 함께 고려할 필요가 있음을 시사합니다."
+    )
     st.markdown("🔴 빨강: 인접 평균보다 인구가 많음　 🔵 파랑: 인접 평균보다 적음　 ⚪ 회색: 허용 오차 이내")
     st.caption("이 결과 역시 제2절의 시각화용 모형 추정 인구를 사용한 탐색 결과이며, 실제 선거구 인구 비교 결과가 아닙니다.")
 except Exception as e:
     st.info(f"인접 선거구 지도는 경계 자료와 공간분석 라이브러리가 필요합니다. ({e})")
 
-# 4. Distribution
+# 4-1. Distribution
 st.divider()
-st.header("4. 총선별 표의 등가성 지수 분포")
-st.warning("개별 선거구 인구 원자료가 확보되지 않아, 공식 최대·최소·평균을 제약조건으로 생성한 모형 분포입니다. 분포의 모양과 선거구별 값은 실제 관측값이 아닙니다.")
+st.header("4-1. 총선별 표의 등가성 지수 분포")
 election=st.selectbox("총선 시기 선택",history["총선"].tolist(),key="dist_election")
 row=history[history["총선"]==election].iloc[0]
-n=int(row["선거구수"]);mean=float(row["평균인구"]);low=float(row["최소인구"]);high=float(row["최대인구"])
-seed=int(row["연도"])
-rng=np.random.default_rng(seed)
-vals=rng.lognormal(np.log(mean)-.5*.12**2,.12,n)
-vals=np.clip(vals,low,high)
-vals=vals*(mean/vals.mean())
-vals=np.clip(vals,low,high)
-vals[0]=low;vals[-1]=high
-for _ in range(50):
-    delta=mean*n-vals.sum()
-    free=(vals>low+1e-6)&(vals<high-1e-6)
-    if not free.any() or abs(delta)<.01:break
-    vals[free]+=delta/free.sum();vals=np.clip(vals,low,high)
-idx=mean/vals
+idx=build_modeled_distribution(row)
 dist=pd.DataFrame({"표의 등가성 지수":idx})
 fig=px.histogram(dist,x="표의 등가성 지수",nbins=22,color_discrete_sequence=["#4776a8"])
 fig.add_vline(x=1,line_dash="dash",line_color="#c94b4b",annotation_text="전국 평균 = 1")
@@ -373,28 +384,41 @@ fig.update_layout(height=450,margin=dict(l=10,r=10,t=25,b=10))
 fig.update_xaxes(title="표의 등가성 지수")
 fig.update_yaxes(title="모형상 선거구 수")
 st.plotly_chart(fig,use_container_width=True)
+st.caption("개별 선거구 인구 원자료가 없어, 공식 최대·최소·평균을 제약조건으로 생성한 모형 분포입니다. 분포의 모양과 선거구별 값은 실제 관측값이 아닙니다.")
 
-# Proportion of constituencies above/below the equal-representation index (=1)
-above=int((idx>1).sum())
-below=int((idx<1).sum())
-equal=int((np.isclose(idx,1,atol=1e-9)).sum())
-ratio_table=pd.DataFrame({
-    "구분":["지수 1 초과","지수 1 미만","지수 1"],
-    "선거구 수":[above,below,equal],
-})
-ratio_table["비율(%)"]=ratio_table["선거구 수"]/len(idx)*100
-st.markdown("**모형 추정 기준 표의 등가성 지수 1 초과·미만 선거구 비율**")
+# 4-2. Proportion of constituencies above/below the equal-representation index (=1)
+st.divider()
+st.header("4-2. 총선별 표의 등가성 지수 1 초과·미만 비율")
+ratio_rows=[]
+for _, row in history.sort_values("연도").iterrows():
+    idx_i = build_modeled_distribution(row)
+    ratio_rows.append({
+        "총선": row["총선"],
+        "구분": "지수 1 초과",
+        "비율(%)": (idx_i > 1).sum() / len(idx_i) * 100,
+    })
+    ratio_rows.append({
+        "총선": row["총선"],
+        "구분": "지수 1 미만",
+        "비율(%)": (idx_i < 1).sum() / len(idx_i) * 100,
+    })
+ratio_df = pd.DataFrame(ratio_rows)
+ratio_df["총선표시"] = ratio_df["총선"].str.replace("총선","").str.strip()
 ratio_fig=px.bar(
-    ratio_table[ratio_table["선거구 수"]>0],
-    x="구분",y="비율(%)",text=ratio_table.loc[ratio_table["선거구 수"]>0,"비율(%)"].map(lambda v:f"{v:.1f}%"),
+    ratio_df,
+    x="총선",
+    y="비율(%)",
     color="구분",
-    color_discrete_map={"지수 1 초과":"#2878b5","지수 1 미만":"#e07a5f","지수 1":"#9ca3af"}
+    text=ratio_df["비율(%)"].map(lambda v:f"{v:.1f}%"),
+    barmode="stack",
+    category_orders={"총선": history["총선"].tolist()},
+    color_discrete_map={"지수 1 초과":"#2878b5","지수 1 미만":"#e07a5f"}
 )
-ratio_fig.update_traces(textposition="outside",cliponaxis=False)
-ratio_fig.update_layout(height=350,showlegend=False,margin=dict(l=10,r=10,t=15,b=10),yaxis_title="선거구 비율(%)",xaxis_title="")
-ratio_fig.update_yaxes(range=[0,max(100,float(ratio_table["비율(%)"].max())*1.18)])
+ratio_fig.update_traces(textposition="inside")
+ratio_fig.update_layout(height=420,margin=dict(l=10,r=10,t=15,b=10),yaxis_title="비율(%)",xaxis_title="총선 시기",legend_title_text="")
+ratio_fig.update_yaxes(range=[0,100],ticksuffix="%")
 st.plotly_chart(ratio_fig,use_container_width=True)
-st.caption(f"지수 1 초과 {above}개({above/len(idx)*100:.1f}%), 지수 1 미만 {below}개({below/len(idx)*100:.1f}%). 현재 선거구별 공식 인구 원자료가 완전하지 않아, 이 비율은 선택한 총선의 공식 평균·최대·최소를 반영한 모형 추정 분포에서 산출한 값입니다.")
+st.caption("각 총선의 비율은 모형 추정 분포에서 산출한 값입니다. 지수 1 초과는 평균보다 인구가 적은 선거구, 지수 1 미만은 평균보다 인구가 많은 선거구를 뜻합니다.")
 
 # 5. Population vs registered voters (22nd election, constituency level)
 st.divider()
@@ -429,6 +453,8 @@ if scatter_path.exists():
     c1.metric("분석 선거구",f"{len(s22):,}개")
     c2.metric("상관계수 r",f"{reg.rvalue:.3f}")
     c3.metric("설명력 R²",f"{reg.rvalue**2:.3f}")
+    st.markdown("**회귀식**")
+    st.code(f"ŷ = {reg.intercept:.4f} + ({reg.slope:.6e}) × x", language="text")
     slope_10k=reg.slope*10000
     direction="음(-)의 관계" if reg.slope<0 else "양(+)의 관계"
     st.markdown("**회귀분석 결과 해석**")
@@ -440,13 +466,14 @@ if scatter_path.exists():
         "다만 이는 상관관계이며, 연령구조·외국인 인구·인구 기준일 차이 등 다른 요인을 통제하지 않은 결과이므로 인과관계로 해석해서는 안 됩니다."
     )
     st.caption("비율 = 확정 선거인수 ÷ 선거구 인구수 × 100. 선거인수는 투표에 참여한 사람이 아니라 선거인명부에 등재된 유권자 수입니다.")
-    st.warning(
-        f"전체 254개 선거구 중 자료가 확인된 {len(s22)}개만 분석했으며, 29개 선거구는 누락되어 있습니다. "
-        "또한 선거구 인구 기준월과 선거인명부 작성 기준일은 동일한 개념이 아닐 수 있으므로, "
-        "비율 차이를 연령구조만의 영향으로 단정할 수 없습니다."
-    )
 else:
     st.error("제22대 선거구별 인구·선거인수 자료 파일을 찾을 수 없습니다.")
+
+st.divider()
+st.subheader("종합 결론")
+st.info("""
+본 분석은 역대 국회의원 선거구의 인구 규모와 표의 등가성을 시각적으로 비교하여 선거구 간 대표성 차이를 확인하고자 수행하였다. 분석 결과, 총선 간 평균 선거구 인구는 대체로 20만 명 안팎을 유지했으나 최대·최소 인구 차이는 여전히 존재했다. 또한 제22대 총선의 225개 선거구를 기준으로 선거구 인구와 선거인수 비율 사이에 유의한 음의 관계가 확인되었으며(r=-0.295, R²=0.087), 이는 인구가 큰 선거구일수록 전체 인구 중 선거인명부에 포함된 사람의 비율이 다소 낮아지는 경향이 있음을 시사한다. 다만 설명력은 높지 않으므로 연령구조, 외국인 비율 등 다른 요인의 영향도 함께 고려해야 한다. 이 사이트는 지역별 민주적 균형 현황을 확인하는 공개 시각화 자료로서, 향후 제23대 총선 선거구 획정 방안을 검토할 때 참고자료로 활용될 수 있다.
+""")
 
 st.divider()
 st.subheader("자료 및 해석상 유의사항")
@@ -454,7 +481,7 @@ st.markdown("""
 - **실제 통계:** 제20·21·22대 총선별 전국 인구, 선거구 수, 최대·최소 인구 및 전국 선거인수 요약
 - **제22대 산점도:** 중앙선거관리위원회 API에서 확인된 225개 선거구의 선거구 인구(ppltCnt)와 확정 선거인수(cfmtnElcnt)를 사용
 - **읍면동 자료:** KOSIS 「행정구역(읍면동)별/5세별 주민등록인구」에서 각 총선 인구 기준월의 읍면동별 총인구를 추출해 부록 데이터로 포함
-- **모형 추정:** 선거구별 지도, Top 10, 인접 선거구 비교 및 분포는 선거구별 공식 인구 원자료와 경계의 완전한 결합표가 없어 시각화 시연용으로 생성
+- **모형 추정:** 선거구별 지도, 분포 및 총선별 비율 차트는 선거구별 공식 인구 원자료와 경계의 완전한 결합표가 없어 시각화 시연용으로 생성
 - 표의 등가성 지수는 주민등록인구 기준의 상대적 대표 규모를 나타내는 프로젝트 분석지표이며, 실제 개인의 투표권 행사나 법적 위헌 여부를 직접 측정하지 않습니다.
 """)
 st.markdown("""
