@@ -298,10 +298,11 @@ st.plotly_chart(fig,use_container_width=True)
 h_display=h.copy()
 h_display["인구기준월"]=h_display["인구기준월"].apply(clean_month_label)
 st.dataframe(h_display[["총선","인구기준월","선거구수","최대인구","평균인구","최소인구"]].rename(columns={"인구기준월":"주민등록인구 기준월"}),use_container_width=True,hide_index=True)
-# 2. # 2. 총선별 표의 등가성 지수 분석
+
+# 2. 총선 시계열 분석
 st.divider()
-st.header("2. 총선별 표의 등가성 지수 분석")
-st.caption("총선별 전국 평균과 선거구 수를 기준으로 표의 등가성 지수 분포를 비교합니다.")
+st.header("2. 총선 시계열 분석")
+st.caption("총선별 전국 평균과 선거구 수를 기준으로 표의 등가성 지수의 시계열 분포를 비교합니다. 표의 등가성 지수는 전국 평균 선거구 인구를 해당 선거구 인구로 나눈 값으로, 1보다 크면 평균보다 인구가 적은 선거구, 1보다 작으면 평균보다 인구가 많은 선거구를 뜻합니다.")
 
 # 2-1. Distribution
 st.subheader("2-1. 총선별 표의 등가성 지수 분포")
@@ -317,9 +318,31 @@ fig.update_yaxes(title="선거구 수")
 st.plotly_chart(fig,use_container_width=True)
 st.caption("총선 간 상대적 대표성의 분포를 한눈에 비교할 수 있습니다.")
 
-# 2-2. Proportion of constituencies above/below the equal-representation index (=1)
+# 2-2. Box Plot
 st.divider()
-st.subheader("2-2. 총선별 표의 등가성 지수 1 초과·미만 비율")
+st.subheader("2-2. 총선별 선거구 인구 분포(Box Plot)")
+box_year=st.selectbox("총선 시기 선택", history["총선"].tolist(), index=len(history)-1, key="box_year")
+box_row=history[history["총선"]==box_year].iloc[0]
+box_vals = box_row["평균인구"] / build_modeled_distribution(box_row)
+box_fig = go.Figure()
+box_fig.add_trace(go.Box(
+    x=box_vals,
+    orientation="h",
+    boxpoints="outliers",
+    marker=dict(color="#8b5cf6", size=6),
+    line=dict(color="#6d28d9", width=2),
+    fillcolor="rgba(139,92,246,0.35)",
+    name=box_year,
+    hovertemplate="인구: %{x:,.0f}명<extra></extra>"
+))
+box_fig.update_layout(height=420,margin=dict(l=10,r=20,t=10,b=10),showlegend=False,xaxis_title="인구(명)",yaxis_title="")
+box_fig.update_xaxes(tickformat=",")
+st.plotly_chart(box_fig,use_container_width=True)
+st.caption("각 총선의 선거구 인구 분포를 중앙값, 사분위수, 이상치와 함께 비교할 수 있습니다.")
+
+# 2-3. Proportion of constituencies above/below the equal-representation index (=1)
+st.divider()
+st.subheader("2-3. 총선별 표의 등가성 지수 1 초과·미만 비율")
 ratio_rows=[]
 for _, row in history.sort_values("연도").iterrows():
     idx_i = build_modeled_distribution(row)
@@ -362,40 +385,23 @@ try:
     if matched < 200:
         raise ValueError(f"선거구 코드 결합이 충분하지 않습니다. 일치 {matched}개")
     district["표의 등가성 지수"]=district["주민등록인구"].mean()/district["주민등록인구"]
-    a,b,c=st.columns([1,1,1])
+    a,b=st.columns([1,1])
     with a: map_metric=st.selectbox("지도 표시 기준",["선거구 인구","표의 등가성 지수"],key="map_metric")
-    with b:
-        box_year=st.selectbox("총선 시기 선택", history["총선"].tolist(), index=len(history)-1, key="box_year")
-    with c: region=st.selectbox("지역 필터",["전체"]+sorted(district["시도"].dropna().unique().tolist()),key="map_region")
+    with b: region=st.selectbox("지역 필터",["전체"]+sorted(district["시도"].dropna().unique().tolist()),key="map_region")
     view=district.copy()
     if region!="전체": view=view[view["시도"]==region]
     value_col="주민등록인구" if map_metric=="선거구 인구" else "표의 등가성 지수"
-    left,right=st.columns([1.1,.9],gap="large")
-    with left:
-        st.markdown("**제22대 선거구 경계 지도**")
-        folium_map = map_figure(geo,view,value_col,map_metric)
-        st.components.v1.html(folium_map.get_root().render(),height=680,scrolling=False)
-    with right:
-        box_row=history[history["총선"]==box_year].iloc[0]
-        box_vals = box_row["평균인구"] / build_modeled_distribution(box_row)
-        box_df = pd.DataFrame({"선거구 인구(명)": box_vals})
-        st.subheader(f"{box_year} 선거구 인구 분포(Box Plot)")
-        box_fig = px.box(
-            box_df,
-            y="선거구 인구(명)",
-            points="outliers",
-            color_discrete_sequence=["#8b5cf6"]
-        )
-        box_fig.update_traces(marker=dict(size=6),line=dict(color="#6d28d9"))
-        box_fig.update_layout(height=560,margin=dict(l=5,r=20,t=15,b=10),showlegend=False,yaxis_title="인구(명)",xaxis_title="")
-        box_fig.update_yaxes(tickformat=",")
-        st.plotly_chart(box_fig,use_container_width=True)
-        st.metric("분석 선거구",f"{len(view):,}개")
-        st.caption("지도와 박스플롯은 모두 선거구 인구를 기준으로 한 시각화입니다.")
+    st.markdown("**제22대 선거구 경계 지도**")
+    folium_map = map_figure(geo,view,value_col,map_metric)
+    st.components.v1.html(folium_map.get_root().render(),height=680,scrolling=False)
+    x,y,z=st.columns(3)
+    x.metric("분석 선거구",f"{len(view):,}개")
+    y.metric("표시 기준",map_metric)
+    z.metric("지역",region)
+    st.caption("지도는 22대 선거구 경계를 기준으로 선거구 인구와 표의 등가성 지수를 시각화합니다.")
 except Exception as e:
     st.error(f"선거구 경계 자료를 불러오지 못했습니다: {e}")
     st.info("인터넷 연결이 가능한 Streamlit 실행 환경에서 GeoJSON을 자동으로 불러옵니다.")
-
 # 4. 인접 선거구와의 인구 차이
 st.divider()
 st.header("4. 인접 선거구와의 인구 차이")
