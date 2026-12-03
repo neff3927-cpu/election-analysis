@@ -43,13 +43,6 @@ max_min_gap22 = float(summary22["최대인구"] - summary22["최소인구"])
 equal_low22 = avg_pop22 / float(summary22["최대인구"])
 equal_high22 = avg_pop22 / float(summary22["최소인구"])
 
-st.subheader("프로젝트 요약")
-k1,k2,k3,k4 = st.columns(4)
-k1.metric("제22대 분석 선거구", f"{analysis_seats:,}개")
-k2.metric("평균 선거구 인구", f"{avg_pop22:,.0f}명")
-k3.metric("최대-최소 차이", f"{max_min_gap22:,.0f}명")
-k4.metric("표의 등가성 범위", f"{equal_low22:.2f} ~ {equal_high22:.2f}")
-
 def fmt(v):
     return f"{v:,.0f}"
 
@@ -188,12 +181,14 @@ def map_figure(geo, table, value_col, title, colors="Blues", categorical=False):
         props["_map_value"] = value
 
         if categorical:
-            if value > 0:
-                fill = "#c94b4b"   # 인접 평균보다 인구가 많음
-            elif value < 0:
-                fill = "#3478c8"   # 인접 평균보다 인구가 적음
-            else:
-                fill = "#a3a3a3"   # 같음
+            categorical_colors = {
+                -2: "#174a8b",  # 매우 적음: 진한 파랑
+                -1: "#9ecae1",  # 적음: 연한 파랑
+                 0: "#a3a3a3",  # 허용 오차 이내
+                 1: "#f4a6a6",  # 많음: 연한 빨강
+                 2: "#b91c1c",  # 매우 많음: 진한 빨강
+            }
+            fill = categorical_colors.get(int(value), "#a3a3a3")
         else:
             lo = min(values.values())
             hi = max(values.values())
@@ -273,11 +268,11 @@ def map_figure(geo, table, value_col, title, colors="Blues", categorical=False):
 
     if categorical:
         legend = bcm.StepColormap(
-            colors=["#3478c8", "#a3a3a3", "#c94b4b"],
-            index=[-1, -0.5, 0.5, 1],
-            vmin=-1,
-            vmax=1,
-            caption="인접 평균 대비 인구 차이",
+            colors=["#174a8b", "#9ecae1", "#a3a3a3", "#f4a6a6", "#b91c1c"],
+            index=[-2.5, -1.5, -0.5, 0.5, 1.5, 2.5],
+            vmin=-2.5,
+            vmax=2.5,
+            caption="인접 평균 대비 인구 차이 (±5% 기준으로 강도 구분)",
         )
     else:
         vals = list(values.values())
@@ -314,10 +309,10 @@ st.plotly_chart(fig,use_container_width=True)
 st.info("제18·19대는 비교 기준을 맞춰 반영했고, 제20~22대는 확인된 자료를 사용했습니다. 전체적으로 평균 선거구 인구는 약 20만 명 수준을 유지했고, 최대·최소 인구는 소폭 낮아지는 흐름을 보였습니다. 이는 선거구 획정 과정에서 인구편차가 일정 범위 내로 관리되어 왔음을 시사합니다.")
 st.dataframe(h[["총선","인구기준월","선거구수","최대인구","평균인구","최소인구"]].rename(columns={"인구기준월":"주민등록인구 기준월"}),use_container_width=True,hide_index=True)
 
-# 2. 총선 시계열 분석
+# 2. 총선 시기별 분포
 st.divider()
-st.header("2. 총선 시계열 분석")
-st.caption("제18·19·20·21·22대 총선을 같은 기준으로 비교합니다. 표의 등가성 지수는 전국 평균 선거구 인구를 해당 선거구 인구로 나눈 값으로 정의합니다.")
+st.header("2. 총선 시기별 분포")
+st.caption("제18·19·20·21·22대 총선의 선거구 인구 분포와 표의 등가성 지수를 비교합니다. 표의 등가성 지수는 전국 평균 선거구 인구를 해당 선거구 인구로 나눈 값입니다.")
 
 # 2-1. Distribution
 st.subheader("2-1. 총선별 표의 등가성 지수 분포")
@@ -331,68 +326,59 @@ hist_fig.update_layout(height=450, margin=dict(l=10, r=10, t=25, b=10))
 hist_fig.update_xaxes(title="표의 등가성 지수", showgrid=True, gridcolor="rgba(120,120,120,0.18)")
 hist_fig.update_yaxes(title="선거구 수")
 st.plotly_chart(hist_fig, use_container_width=True)
-st.caption("총선 시기별 표의 등가성 지수 분포를 비교합니다.")
+st.caption("지수 1 초과는 전국 평균보다 인구가 적은 선거구, 1 미만은 인구가 많은 선거구를 뜻합니다.")
 
-# 2-2. Box Plot
+# 2-2. All election population boxplots on a common vertical scale
 st.divider()
-st.subheader("2-2. 총선별 선거구 인구 분포(Box Plot)")
-box_election = st.selectbox("총선 시기 선택", history["총선"].tolist(), index=history["총선"].tolist().index(hist_election), key="box_election")
-box_row = history[history["총선"] == box_election].iloc[0]
-pop_vals = build_modeled_population_distribution(box_row)
-box_df = pd.DataFrame({"총선": [box_election] * len(pop_vals), "선거구 인구": pop_vals})
-box_fig = px.box(
-    box_df,
-    x="선거구 인구",
-    y="총선",
-    orientation="h",
-    points="outliers",
-    color_discrete_sequence=["#8b5cf6"]
-)
-box_fig.update_traces(marker=dict(size=6), line=dict(color="#6d28d9"))
-box_fig.update_layout(height=380, margin=dict(l=10, r=10, t=10, b=10), showlegend=False, xaxis_title="인구(명)", yaxis_title="")
-box_fig.update_xaxes(showgrid=True, gridcolor="rgba(120,120,120,0.22)", tickformat=",", tickmode="linear", dtick=10000)
-box_fig.update_yaxes(showticklabels=False)
-st.plotly_chart(box_fig, use_container_width=True)
-q1, med, q3 = np.percentile(pop_vals, [25, 50, 75])
-iqr = q3 - q1
-lower = q1 - 1.5 * iqr
-upper = q3 + 1.5 * iqr
-outliers = int(((pop_vals < lower) | (pop_vals > upper)).sum())
-st.info(f"{box_election}의 중앙값은 {med:,.0f}명이며, 절반의 선거구는 대체로 {q1:,.0f}명~{q3:,.0f}명 범위에 분포합니다. 이상치는 {outliers}개로 나타났고, 전체적으로 중앙값 주변에 선거구 인구가 모여 있습니다.")
-
-# 2-3. Proportion of constituencies above/below the equal-representation index (=1)
-st.divider()
-st.subheader("2-3. 총선별 표의 등가성 지수 1 초과·미만 비율")
-ratio_rows=[]
+st.subheader("2-2. 총선별 선거구 인구 분포 비교(Box Plot)")
+box_rows = []
+box_stats = []
 for _, row in history.sort_values("연도").iterrows():
-    idx_i = build_modeled_distribution(row)
-    ratio_rows.append({
-        "총선": row["총선"],
-        "구분": "지수 1 초과",
-        "비율(%)": (idx_i > 1).sum() / len(idx_i) * 100,
-    })
-    ratio_rows.append({
-        "총선": row["총선"],
-        "구분": "지수 1 미만",
-        "비율(%)": (idx_i < 1).sum() / len(idx_i) * 100,
-    })
-ratio_df = pd.DataFrame(ratio_rows)
-ratio_df["총선표시"] = ratio_df["총선"].str.replace("총선","", regex=False).str.strip()
-ratio_fig = px.bar(
-    ratio_df,
-    x="총선",
-    y="비율(%)",
-    color="구분",
-    text=ratio_df["비율(%)"].map(lambda v:f"{v:.1f}%"),
-    barmode="stack",
-    category_orders={"총선": history["총선"].tolist()},
-    color_discrete_map={"지수 1 초과":"#7c3aed", "지수 1 미만":"#d8b4fe"}
+    vals = build_modeled_population_distribution(row)
+    election = row["총선"]
+    box_rows.extend({"총선": election, "선거구 인구": float(v)} for v in vals)
+    q1, med, q3 = np.percentile(vals, [25, 50, 75])
+    iqr = q3 - q1
+    lower, upper = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+    out_n = int(((vals < lower) | (vals > upper)).sum())
+    box_stats.append({"총선": election, "중앙값": float(med), "IQR": float(iqr), "이상치수": out_n, "선거구수": len(vals)})
+box_df = pd.DataFrame(box_rows)
+box_order = history.sort_values("연도")["총선"].tolist()
+box_fig = px.box(
+    box_df, x="총선", y="선거구 인구", category_orders={"총선": box_order},
+    points="outliers", color_discrete_sequence=["#8b5cf6"]
 )
-ratio_fig.update_traces(textposition="inside")
-ratio_fig.update_layout(height=420, margin=dict(l=10, r=10, t=15, b=10), yaxis_title="비율(%)", xaxis_title="총선 시기", legend_title_text="")
-ratio_fig.update_yaxes(range=[0, 100], ticksuffix="%")
-st.plotly_chart(ratio_fig, use_container_width=True)
-st.caption("지수 1 초과는 평균보다 인구가 적은 선거구, 지수 1 미만은 평균보다 인구가 많은 선거구를 뜻합니다.")
+box_fig.update_traces(marker=dict(size=5, color="#8b5cf6"), line=dict(color="#6d28d9"), fillcolor="rgba(139,92,246,0.30)")
+box_fig.update_layout(height=610, margin=dict(l=15, r=15, t=20, b=15), showlegend=False,
+                      xaxis_title="총선 시기", yaxis_title="선거구 인구(명)")
+box_fig.update_yaxes(showgrid=True, gridcolor="rgba(120,120,120,0.22)", tickformat=",", tickmode="linear", dtick=10000)
+box_fig.update_xaxes(showgrid=False)
+st.plotly_chart(box_fig, use_container_width=True)
+
+# Relative, data-driven comparison commentary (based on the five plotted distributions).
+stats_df = pd.DataFrame(box_stats)
+widest = stats_df.loc[stats_df["IQR"].idxmax()]
+narrowest = stats_df.loc[stats_df["IQR"].idxmin()]
+most_out = stats_df.loc[stats_df["이상치수"].idxmax()]
+least_out = stats_df.loc[stats_df["이상치수"].idxmin()]
+med_order = stats_df.sort_values("중앙값")
+median_low = med_order.iloc[0]
+median_high = med_order.iloc[-1]
+comment = (
+    f"**분포 폭:** {widest['총선']}의 사분위 범위(IQR)가 가장 넓어 가운데 50% 선거구의 인구 편차가 가장 컸고, "
+    f"{narrowest['총선']}은 가장 좁아 상대적으로 밀집된 분포를 보입니다.  "
+    f"**이상치:** {most_out['총선']}에서 이상치가 가장 많았으며({int(most_out['이상치수'])}개), "
+    f"{least_out['총선']}에서 가장 적었습니다({int(least_out['이상치수'])}개).  "
+    f"**중앙값:** 중앙값은 {median_low['총선']}이 가장 낮고({median_low['중앙값']:,.0f}명), "
+    f"{median_high['총선']}이 가장 높습니다({median_high['중앙값']:,.0f}명). "
+    "IQR이 좁고 이상치가 적을수록 선거구 인구가 상대적으로 고르게 분포한 것으로 해석할 수 있습니다."
+)
+st.info("**총선 간 분포 비교**  \n\n" + comment)
+st.dataframe(stats_df.rename(columns={"IQR":"사분위 범위(IQR, 명)", "이상치수":"이상치 수", "선거구수":"선거구 수"}),
+             use_container_width=True, hide_index=True,
+             column_config={"중앙값": st.column_config.NumberColumn(format="%,.0f"),
+                            "사분위 범위(IQR, 명)": st.column_config.NumberColumn(format="%,.0f")})
+
 # 3. 선거구별 인구수 및 표의 등가성 지수
 st.divider()
 st.header("3. 선거구별 인구수 및 표의 등가성 지수")
@@ -437,14 +423,24 @@ try:
                     neighbors[ka].append(kb);neighbors[kb].append(ka)
             except Exception:
                 pass
-    tol=st.slider("동일한 인구로 간주할 허용 오차(명)",0,1000,0,10,key="adj_tol")
+    tol=st.slider("동일한 인구로 간주할 허용 오차(명)",0,10000,0,500,key="adj_tol")
     adjrows=[]
     for k,ns in neighbors.items():
         vals=[pop[n] for n in ns if n in pop]
         if not vals or k not in pop: continue
         avg=float(np.mean(vals)); diff=pop[k]-avg
-        state=0 if abs(diff)<=tol else (1 if diff>0 else -1)
-        adjrows.append({"SGG_Code":k,"시도":district.set_index("SGG_Code").loc[k,"시도"],"인접평균":avg,"차이":diff,"차이율(%)":diff/avg*100,"상태":state})
+        diff_pct = diff / avg * 100 if avg else 0.0
+        if abs(diff) <= tol:
+            state = 0
+        elif diff_pct <= -5:
+            state = -2
+        elif diff_pct < 0:
+            state = -1
+        elif diff_pct >= 5:
+            state = 2
+        else:
+            state = 1
+        adjrows.append({"SGG_Code":k,"시도":district.set_index("SGG_Code").loc[k,"시도"],"인접평균":avg,"차이":diff,"차이율(%)":diff_pct,"상태":state})
     adj=pd.DataFrame(adjrows)
     adj_region=st.selectbox("지역 필터",["전체"]+sorted(adj["시도"].dropna().unique().tolist()),key="adj_region")
     if adj_region!="전체": adj=adj[adj["시도"]==adj_region]
