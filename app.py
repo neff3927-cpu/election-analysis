@@ -542,6 +542,201 @@ if scatter_path.exists():
 else:
     st.error("제22대 선거구별 인구·선거인수 자료 파일을 찾을 수 없습니다.")
 
+
+# 6. Constituency boundary simulation
+st.divider()
+st.header("6. 가상 선거구 획정 시뮬레이션")
+st.caption("제22대 선거구 경계를 바탕으로 읍·면·동을 인접 선거구에 편입했을 때 인구와 표의 등가성이 어떻게 달라지는지 살펴봅니다.")
+
+st.warning(
+    "현재 ZIP에는 읍·면·동별 인구는 있지만, 각 읍·면·동을 제22대 선거구에 연결하는 공식 매핑표는 포함되어 있지 않습니다. "
+    "따라서 실제 읍·면·동 이동 시뮬레이션은 매핑표를 업로드한 경우에만 실행됩니다. "
+    "선거구별 기준 인구도 일부 모형 추정치이므로 결과는 정책 검토용 가상 시나리오입니다."
+)
+
+try:
+    from streamlit_folium import st_folium
+
+    sim_district = district.copy()
+    sim_district["SGG_Code"] = sim_district["SGG_Code"].astype(str)
+    sim_district["표의 등가성 지수"] = avg_pop22 / sim_district["주민등록인구_모형추정"].astype(float)
+    district_names = sim_district["선거구"].astype(str).tolist()
+    name_to_code = dict(zip(sim_district["선거구"].astype(str), sim_district["SGG_Code"].astype(str)))
+    code_to_name = dict(zip(sim_district["SGG_Code"].astype(str), sim_district["선거구"].astype(str)))
+
+    st.markdown("#### ① 조정할 두 선거구 선택")
+    st.markdown("**지도에서 선거구를 클릭한 뒤 A 또는 B로 지정하거나, 아래 목록에서 이름을 직접 선택할 수 있습니다.**")
+    # Reuse chart 4's red/blue adjacency-difference map as the simulation selection map.
+    sim_map_table = adj.copy() if "adj" in globals() else sim_district.copy()
+    if "상태" not in sim_map_table.columns:
+        sim_map_table = sim_district.copy()
+        sim_map_table["상태"] = 0
+        sim_map_table["차이표시"] = "인접 분석 자료 없음"
+    click_map = map_figure(
+        geo, sim_map_table, "상태", "인접 평균 대비",
+        categorical=True,
+        tooltip_col="차이표시" if "차이표시" in sim_map_table.columns else None,
+        tooltip_title="인접 평균 대비 차이"
+    )
+    click_result = st_folium(click_map, height=430, use_container_width=True,
+                             returned_objects=["last_active_drawing"], key="sim_click_map")
+    clicked_name = None
+    if click_result and click_result.get("last_active_drawing"):
+        clicked_props = click_result["last_active_drawing"].get("properties", {})
+        clicked_name = clicked_props.get("_map_name") or clicked_props.get("SIDO_SGG")
+    if clicked_name in district_names:
+        st.caption(f"지도에서 클릭한 선거구: **{clicked_name}**")
+        click_role = st.radio("클릭한 선거구를 어디에 지정할까요?", ["A 선거구(내보낼 지역)", "B 선거구(편입할 지역)"],
+                              horizontal=True, key="sim_click_role")
+        if st.button("클릭한 선거구 적용", key="apply_sim_map_click"):
+            if click_role.startswith("A"):
+                st.session_state["sim_source"] = clicked_name
+                if st.session_state.get("sim_target") == clicked_name:
+                    st.session_state["sim_target"] = next(n for n in district_names if n != clicked_name)
+            else:
+                if clicked_name == st.session_state.get("sim_source", district_names[0]):
+                    st.warning("A와 B는 서로 다른 선거구여야 합니다.")
+                else:
+                    st.session_state["sim_target"] = clicked_name
+            st.rerun()
+
+    default_source = st.session_state.get("sim_source", district_names[0])
+    if default_source not in district_names:
+        default_source = district_names[0]
+    select_left, select_right = st.columns(2)
+    with select_left:
+        source_name = st.selectbox("지역을 내보낼 선거구(A)", district_names, index=district_names.index(default_source), key="sim_source")
+    target_options = [n for n in district_names if n != source_name]
+    default_target = st.session_state.get("sim_target", target_options[0])
+    if default_target not in target_options:
+        default_target = target_options[0]
+    with select_right:
+        target_name = st.selectbox("지역을 편입할 선거구(B)", target_options, index=target_options.index(default_target), key="sim_target")
+
+    source_code = name_to_code[source_name]
+    target_code = name_to_code[target_name]
+
+    mapping_path = DATA / "simulation_dong_constituency_mapping.csv"
+    mapping_df = None
+    if mapping_path.exists():
+        mapping_df = pd.read_csv(mapping_path, dtype={"행정구역코드": str, "선거구코드": str})
+    uploaded_mapping = st.file_uploader(
+        "읍·면·동 ↔ 선거구 연결표 업로드 (CSV)",
+        type=["csv"],
+        key="sim_mapping_upload",
+        help="행정구역코드, 행정구역, 선거구코드, 선거구 열을 포함해야 합니다."
+    )
+    if uploaded_mapping is not None:
+        mapping_df = pd.read_csv(uploaded_mapping, dtype={"행정구역코드": str, "선거구코드": str})
+
+    if mapping_df is None:
+        st.info(
+            "실제 읍·면·동 이동을 실행하려면 연결표가 필요합니다. 아래 ZIP에 빈 양식이 포함되어 있습니다. "
+            "각 읍·면·동의 제22대 소속 선거구를 확인해 채운 뒤 업로드하면 이동 대상 읍·면·동을 선택할 수 있습니다."
+        )
+        st.download_button(
+            "읍·면·동-선거구 연결표 양식 다운로드",
+            data=(DATA / "simulation_dong_constituency_mapping_template.csv").read_bytes()
+                 if (DATA / "simulation_dong_constituency_mapping_template.csv").exists() else "행정구역코드,행정구역,선거구코드,선거구\n".encode("utf-8-sig"),
+            file_name="simulation_dong_constituency_mapping_template.csv",
+            mime="text/csv",
+            key="sim_template_download"
+        )
+        st.caption("연결표가 없는 상태에서는 읍·면·동이 실제로 어느 선거구에 속하는지 판별할 수 없어, 인구를 임의로 이동시키지 않습니다.")
+    else:
+        required_cols = {"행정구역코드", "선거구코드"}
+        if not required_cols.issubset(mapping_df.columns):
+            st.error("연결표에 '행정구역코드'와 '선거구코드' 열이 필요합니다.")
+        else:
+            mapping_df["행정구역코드"] = mapping_df["행정구역코드"].astype(str).str.replace(r"\.0$", "", regex=True).str.strip()
+            mapping_df["선거구코드"] = mapping_df["선거구코드"].astype(str).str.strip()
+            dong_pop = pd.read_csv(DATA / "admin_dong_population_reference.csv", dtype={"행정구역코드": str})
+            dong_pop = dong_pop[dong_pop["연도"] == dong_pop["연도"].max()].copy()
+            dong_pop["행정구역코드"] = dong_pop["행정구역코드"].astype(str).str.replace(r"\.0$", "", regex=True).str.strip()
+            dong_pop = dong_pop[dong_pop["행정구역코드"].str.len() == 10]
+            dong_pop = dong_pop[["행정구역코드", "행정구역", "주민등록인구"]].drop_duplicates("행정구역코드")
+            mapping_df = mapping_df.merge(dong_pop, on="행정구역코드", how="left", suffixes=("", "_인구자료"))
+            mapping_df["행정구역"] = mapping_df.get("행정구역", mapping_df.get("행정구역_인구자료", ""))
+            mapping_df["주민등록인구"] = pd.to_numeric(mapping_df["주민등록인구"], errors="coerce")
+            mapped_codes = set(mapping_df["선거구코드"].dropna().astype(str))
+            valid_codes = set(sim_district["SGG_Code"])
+            if not mapped_codes.intersection(valid_codes):
+                st.error("연결표의 선거구코드가 지도 코드(SGG_Code)와 일치하지 않습니다.")
+            else:
+                movable = mapping_df[
+                    (mapping_df["선거구코드"] == source_code) &
+                    mapping_df["주민등록인구"].notna()
+                ].copy()
+                if movable.empty:
+                    st.error("선택한 A 선거구에 연결된 읍·면·동이 없습니다. 연결표의 선거구코드를 확인해 주세요.")
+                else:
+                    dong_label_col = "행정구역" if "행정구역" in movable.columns else "행정구역코드"
+                    dong_options = movable.apply(
+                        lambda r: f"{r[dong_label_col]} ({int(r['주민등록인구']):,}명)", axis=1
+                    ).tolist()
+                    label_to_row = dict(zip(dong_options, movable.index))
+                    chosen_dongs = st.multiselect(
+                        "A 선거구에서 B 선거구로 이동할 읍·면·동",
+                        dong_options,
+                        key="sim_dong_selection"
+                    )
+                    moved_pop = float(movable.loc[[label_to_row[x] for x in chosen_dongs], "주민등록인구"].sum()) if chosen_dongs else 0.0
+                    st.metric("이동 예정 인구", f"{moved_pop:,.0f}명")
+                    run_sim = st.button("선거구 조정 시뮬레이션 실행", type="primary", key="run_constituency_sim")
+                    if run_sim and chosen_dongs:
+                        st.session_state["sim_result"] = {
+                            "source_code": source_code, "target_code": target_code,
+                            "moved_pop": moved_pop, "chosen_dongs": chosen_dongs,
+                            "source_name": source_name, "target_name": target_name
+                        }
+                    elif run_sim:
+                        st.warning("이동할 읍·면·동을 하나 이상 선택해 주세요.")
+
+    # Render comparison panels from the last valid scenario.
+    sim_result = st.session_state.get("sim_result")
+    if sim_result:
+        base = sim_district.copy()
+        base["조정후인구"] = base["주민등록인구_모형추정"].astype(float)
+        if sim_result["source_code"] in set(base["SGG_Code"]) and sim_result["target_code"] in set(base["SGG_Code"]):
+            base.loc[base["SGG_Code"] == sim_result["source_code"], "조정후인구"] -= sim_result["moved_pop"]
+            base.loc[base["SGG_Code"] == sim_result["target_code"], "조정후인구"] += sim_result["moved_pop"]
+            base["조정후지수"] = avg_pop22 / base["조정후인구"].replace(0, np.nan)
+            st.markdown("#### ② 조정 전·후 결과 비교")
+            m1, m2, m3 = st.columns(3)
+            m1.metric("이동 인구", f"{sim_result['moved_pop']:,.0f}명")
+            m2.metric("A 선거구 인구 변화", f"-{sim_result['moved_pop']:,.0f}명")
+            m3.metric("B 선거구 인구 변화", f"+{sim_result['moved_pop']:,.0f}명")
+            left_chart, right_chart = st.columns([1.1, 1])
+            with left_chart:
+                box_sim = pd.DataFrame({
+                    "구분": ["조정 전"] * len(base) + ["조정 후"] * len(base),
+                    "선거구 인구": list(base["주민등록인구_모형추정"]) + list(base["조정후인구"])
+                })
+                fbox = px.box(box_sim, x="구분", y="선거구 인구", color="구분",
+                              color_discrete_map={"조정 전": "#94a3b8", "조정 후": "#8b5cf6"})
+                fbox.update_layout(height=350, margin=dict(l=5,r=5,t=15,b=5), showlegend=False)
+                fbox.update_yaxes(tickformat=",", dtick=10000, title="선거구 인구(명)")
+                st.plotly_chart(fbox, use_container_width=True)
+            with right_chart:
+                hist_sim = pd.DataFrame({
+                    "표의 등가성 지수": list(base["표의 등가성 지수"]) + list(base["조정후지수"]),
+                    "구분": ["조정 전"] * len(base) + ["조정 후"] * len(base)
+                })
+                fhist = px.histogram(hist_sim, x="표의 등가성 지수", color="구분", barmode="overlay",
+                                     opacity=.62, nbins=24,
+                                     color_discrete_map={"조정 전": "#94a3b8", "조정 후": "#8b5cf6"})
+                fhist.update_layout(height=350, margin=dict(l=5,r=5,t=15,b=5))
+                st.plotly_chart(fhist, use_container_width=True)
+            st.markdown("**표의 등가성 지수 지도 (조정 후)**")
+            map_after = base[["SGG_Code","선거구","시도"]].copy()
+            map_after["표의 등가성 지수"] = base["조정후지수"]
+            f_map_after = map_figure(geo, map_after, "표의 등가성 지수", "표의 등가성 지수")
+            st.components.v1.html(f_map_after.get_root().render(), height=420, scrolling=False)
+            st.caption("박스플롯과 히스토그램은 조정 전·후 전체 선거구 분포를 비교합니다. 지도는 조정 후 지수를 표시합니다.")
+except Exception as sim_error:
+    st.error(f"시뮬레이션 모듈을 불러오지 못했습니다: {sim_error}")
+
+
 st.divider()
 st.subheader("종합 결론")
 st.info("""

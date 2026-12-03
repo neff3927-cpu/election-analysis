@@ -7,3 +7,4 @@ shapely>=2.0
 scipy>=1.10
 folium>=0.16
 branca>=0.7
+streamlit-folium>=0.20
