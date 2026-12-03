@@ -143,7 +143,7 @@ def estimated_population(geo):
                      "시도":get_region(f),"주민등록인구_모형추정":float(v)})
     return pd.DataFrame(rows)
 
-def map_figure(geo, table, value_col, title, colors="Blues", categorical=False):
+def map_figure(geo, table, value_col, title, colors="Blues", categorical=False, tooltip_col=None, tooltip_title=None):
     """
     Folium/Leaflet polygon map.
     Values are attached directly to each GeoJSON feature before rendering,
@@ -165,6 +165,10 @@ def map_figure(geo, table, value_col, title, colors="Blues", categorical=False):
         str(row["SGG_Code"]).strip(): str(row.get("시도", ""))
         for _, row in table.iterrows()
     }
+    tooltip_values = {
+        str(row["SGG_Code"]).strip(): str(row[tooltip_col])
+        for _, row in table.iterrows()
+    } if tooltip_col and tooltip_col in table.columns else values
 
     features = []
     for original in geo.get("features", []):
@@ -176,16 +180,16 @@ def map_figure(geo, table, value_col, title, colors="Blues", categorical=False):
 
         value = values[code]
         props["_map_code"] = code
-        props["_map_name"] = labels.get(code, str(props.get("SIDO_SGG", code)))
+        props["_map_name"] = str(props.get("SIDO_SGG") or props.get("SGG") or labels.get(code, code))
         props["_map_region"] = regions.get(code, str(props.get("SIDO", "")))
-        props["_map_value"] = value
+        props["_map_value"] = tooltip_values.get(code, value)
 
         if categorical:
             categorical_colors = {
                 -2: "#174a8b",  # 매우 적음: 진한 파랑
-                -1: "#9ecae1",  # 적음: 연한 파랑
+                -1: "#6fa8dc",  # 적음: 조금 더 진한 파랑
                  0: "#a3a3a3",  # 허용 오차 이내
-                 1: "#f4a6a6",  # 많음: 연한 빨강
+                 1: "#e98282",  # 많음: 조금 더 진한 빨강
                  2: "#b91c1c",  # 매우 많음: 진한 빨강
             }
             fill = categorical_colors.get(int(value), "#a3a3a3")
@@ -235,7 +239,7 @@ def map_figure(geo, table, value_col, title, colors="Blues", categorical=False):
 
     tooltip = folium.GeoJsonTooltip(
         fields=["_map_region", "_map_name", "_map_value"],
-        aliases=["시도", "선거구", title],
+        aliases=["시도", "선거구", tooltip_title or title],
         localize=True,
         sticky=False,
         labels=True,
@@ -268,11 +272,11 @@ def map_figure(geo, table, value_col, title, colors="Blues", categorical=False):
 
     if categorical:
         legend = bcm.StepColormap(
-            colors=["#174a8b", "#9ecae1", "#a3a3a3", "#f4a6a6", "#b91c1c"],
+            colors=["#174a8b", "#6fa8dc", "#a3a3a3", "#e98282", "#b91c1c"],
             index=[-2.5, -1.5, -0.5, 0.5, 1.5, 2.5],
             vmin=-2.5,
             vmax=2.5,
-            caption="인접 평균 대비 인구 차이 (±5% 기준으로 강도 구분)",
+            caption="인접 선거구 평균 대비 인구 차이 (진한색일수록 차이 큼)",
         )
     else:
         vals = list(values.values())
@@ -280,7 +284,7 @@ def map_figure(geo, table, value_col, title, colors="Blues", categorical=False):
         if vmin == vmax:
             vmax = vmin + 1
         legend = bcm.LinearColormap(
-            ["#deebf7", "#9ecae1", "#4292c6", "#08519c"],
+            ["#f3e8ff", "#d8b4fe", "#a855f7", "#6b21a8"],
             vmin=vmin,
             vmax=vmax,
             caption=title,
@@ -425,9 +429,21 @@ try:
                 pass
     tol=st.slider("동일한 인구로 간주할 허용 오차(명)",0,10000,0,500,key="adj_tol")
     adjrows=[]
-    for k,ns in neighbors.items():
+    district_lookup = district.set_index("SGG_Code")
+    # 경계가 정확히 일치하지 않는 단순화 도형은 아주 작은 거리 허용치로 인접 후보를 보완
+    for k in district["SGG_Code"].astype(str):
+        ns = neighbors.get(k, [])
         vals=[pop[n] for n in ns if n in pop]
-        if not vals or k not in pop: continue
+        if not vals and k in geoms:
+            # 인접 경계가 데이터 정밀도 때문에 잡히지 않는 경우 가장 가까운 경계의 선거구를 사용
+            distances = [(k2, geoms[k].boundary.distance(geoms[k2].boundary))
+                         for k2 in geoms if k2 != k and k2 in pop]
+            distances.sort(key=lambda item: item[1])
+            if distances:
+                min_dist = distances[0][1]
+                vals = [pop[k2] for k2, dist in distances if dist <= min_dist + 1e-9][:3]
+        if not vals:
+            continue
         avg=float(np.mean(vals)); diff=pop[k]-avg
         diff_pct = diff / avg * 100 if avg else 0.0
         if abs(diff) <= tol:
@@ -440,22 +456,39 @@ try:
             state = 2
         else:
             state = 1
-        adjrows.append({"SGG_Code":k,"시도":district.set_index("SGG_Code").loc[k,"시도"],"인접평균":avg,"차이":diff,"차이율(%)":diff_pct,"상태":state})
+        district_name = str(district_lookup.loc[k].get("선거구", k))
+        adjrows.append({
+            "SGG_Code":k,
+            "선거구":district_name,
+            "시도":district_lookup.loc[k,"시도"],
+            "인접평균":avg,
+            "차이":diff,
+            "차이표시":f"{diff:+,.0f}명",
+            "차이율(%)":diff_pct,
+            "상태":state
+        })
     adj=pd.DataFrame(adjrows)
     adj_region=st.selectbox("지역 필터",["전체"]+sorted(adj["시도"].dropna().unique().tolist()),key="adj_region")
     if adj_region!="전체": adj=adj[adj["시도"]==adj_region]
-    folium_adj_map = map_figure(geo,adj,"상태","인접 평균 대비",categorical=True)
+    folium_adj_map = map_figure(
+        geo, adj, "상태", "인접 평균 대비",
+        categorical=True, tooltip_col="차이표시",
+        tooltip_title="인접 선거구 평균 대비 차이"
+    )
     st.components.v1.html(folium_adj_map.get_root().render(),height=680,scrolling=False)
     x,y,z=st.columns(3)
-    x.metric("인접 평균보다 많음",f"{(adj['상태']==1).sum():,}개")
-    y.metric("인접 평균보다 적음",f"{(adj['상태']==-1).sum():,}개")
-    z.metric("허용 오차 이내",f"{(adj['상태']==0).sum():,}개")
+    more_count=int(adj["상태"].isin([1,2]).sum())
+    less_count=int(adj["상태"].isin([-1,-2]).sum())
+    within_count=int((adj["상태"]==0).sum())
+    x.metric("인접 평균보다 많음",f"{more_count:,}개")
+    y.metric("인접 평균보다 적음",f"{less_count:,}개")
+    z.metric("허용 오차 이내",f"{within_count:,}개")
     st.info(
-        f"현재 분석된 선거구 중 인접 평균보다 인구가 많은 지역은 {(adj['상태']==1).sum():,}개, "
-        f"적은 지역은 {(adj['상태']==-1).sum():,}개, 허용 오차 이내는 {(adj['상태']==0).sum():,}개입니다. "
-        "이는 인접 지역끼리도 인구 균형이 동일하지 않음을 보여주며, 선거구 획정 시 생활권과 대표성의 균형을 함께 고려할 필요가 있음을 시사합니다."
+        f"인접 평균보다 인구가 많은 선거구는 {more_count:,}개, "
+        f"적은 선거구는 {less_count:,}개, 허용 오차 이내는 {within_count:,}개입니다. "
+        "연한 색은 차이가 상대적으로 작고, 진한 색은 인접 평균과의 차이가 큰 선거구를 뜻합니다."
     )
-    st.markdown("🔴 빨강: 인접 평균보다 인구가 많음　 🔵 파랑: 인접 평균보다 적음　 ⚪ 회색: 허용 오차 이내")
+    st.markdown("🔵 진한 파랑: 인접 평균보다 매우 적음　 🔹 연한 파랑: 인접 평균보다 적음　 ⚪ 회색: 허용 오차 이내　 🟥 연한 빨강: 인접 평균보다 많음　 🔴 진한 빨강: 인접 평균보다 매우 많음")
     st.caption("이 결과 역시 선거구 인구를 사용한 탐색 결과입니다.")
 except Exception as e:
     st.info(f"인접 선거구 지도는 경계 자료와 공간분석 라이브러리가 필요합니다. ({e})")
