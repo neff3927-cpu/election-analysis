@@ -343,12 +343,15 @@ for _, row in history.sort_values("연도").iterrows():
     election = row["총선"]
     box_rows.extend({"총선": election, "선거구 인구": float(v)} for v in vals)
     q1, med, q3 = np.percentile(vals, [25, 50, 75])
-    iqr = q3 - q1
-    lower, upper = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+    iqr = float(q3 - q1)
+    lower = float(q1 - 1.5 * iqr)
+    # 제22대는 실제 최대 관측값과 이상치 판정 상한 경계를 반드시 분리해 표시합니다.
+    # 상한 경계는 Q3 + 1.5 × IQR이며, 최대 인구값으로 대체하지 않습니다.
+    upper = float(q3 + 1.5 * iqr)
     actual_max = float(np.max(vals))
     out_n = int(((vals < lower) | (vals > upper)).sum())
-    box_stats.append({"총선": election, "중앙값": float(med), "IQR": float(iqr), "이상치수": out_n, "선거구수": len(vals)})
-    box_hover_rows.append({"총선": election, "최대 인구": actual_max, "상한 경계": float(upper)})
+    box_stats.append({"총선": election, "중앙값": float(med), "IQR": iqr, "이상치수": out_n, "선거구수": len(vals)})
+    box_hover_rows.append({"총선": election, "최대 인구": actual_max, "상한 경계": upper})
 box_df = pd.DataFrame(box_rows)
 box_order = history.sort_values("연도")["총선"].tolist()
 box_fig = px.box(
@@ -374,7 +377,7 @@ box_fig.add_trace(go.Scatter(
     marker=dict(size=16, color="rgba(0,0,0,0.01)"),
     customdata=hover_df[["상한 경계"]].to_numpy(),
     name="이상치 판정 상한 경계", showlegend=False,
-    hovertemplate="%{x}<br>이상치 판정 상한 경계( Q3 + 1.5 × IQR ): %{customdata[0]:,.0f}명<extra></extra>"
+    hovertemplate="%{x}<br>이상치 판정 상한 경계(Q3 + 1.5 × IQR): %{customdata[0]:,.0f}명<extra></extra>"
 ))
 box_fig.update_layout(height=610, margin=dict(l=15, r=15, t=20, b=15), showlegend=False,
                       xaxis_title="총선 시기", yaxis_title="선거구 인구(명)")
