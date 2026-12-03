@@ -337,6 +337,7 @@ st.divider()
 st.subheader("2-2. 총선별 선거구 인구 분포 비교(Box Plot)")
 box_rows = []
 box_stats = []
+box_hover_rows = []
 for _, row in history.sort_values("연도").iterrows():
     vals = build_modeled_population_distribution(row)
     election = row["총선"]
@@ -344,15 +345,37 @@ for _, row in history.sort_values("연도").iterrows():
     q1, med, q3 = np.percentile(vals, [25, 50, 75])
     iqr = q3 - q1
     lower, upper = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+    actual_max = float(np.max(vals))
     out_n = int(((vals < lower) | (vals > upper)).sum())
     box_stats.append({"총선": election, "중앙값": float(med), "IQR": float(iqr), "이상치수": out_n, "선거구수": len(vals)})
+    box_hover_rows.append({"총선": election, "최대 인구": actual_max, "상한 경계": float(upper)})
 box_df = pd.DataFrame(box_rows)
 box_order = history.sort_values("연도")["총선"].tolist()
 box_fig = px.box(
     box_df, x="총선", y="선거구 인구", category_orders={"총선": box_order},
     points="outliers", color_discrete_sequence=["#8b5cf6"]
 )
-box_fig.update_traces(marker=dict(size=5, color="#8b5cf6"), line=dict(color="#6d28d9"), fillcolor="rgba(139,92,246,0.30)")
+# Plotly의 기본 upperfence는 이론적 이상치 경계가 아니라 실제 수염 끝 관측값을
+# 표시하므로, 기본 툴팁을 끄고 통계적으로 계산한 상한 경계와 실제 최대값을 별도 표기합니다.
+box_fig.update_traces(
+    marker=dict(size=5, color="#8b5cf6"), line=dict(color="#6d28d9"),
+    fillcolor="rgba(139,92,246,0.30)", hoverinfo="skip"
+)
+hover_df = pd.DataFrame(box_hover_rows)
+box_fig.add_trace(go.Scatter(
+    x=hover_df["총선"], y=hover_df["최대 인구"], mode="markers",
+    marker=dict(size=16, color="rgba(0,0,0,0.01)"),
+    customdata=hover_df[["최대 인구"]].to_numpy(),
+    name="실제 최대 인구", showlegend=False,
+    hovertemplate="%{x}<br>실제 최대 인구(Max): %{customdata[0]:,.0f}명<extra></extra>"
+))
+box_fig.add_trace(go.Scatter(
+    x=hover_df["총선"], y=hover_df["상한 경계"], mode="markers",
+    marker=dict(size=16, color="rgba(0,0,0,0.01)"),
+    customdata=hover_df[["상한 경계"]].to_numpy(),
+    name="이상치 판정 상한 경계", showlegend=False,
+    hovertemplate="%{x}<br>이상치 판정 상한 경계( Q3 + 1.5 × IQR ): %{customdata[0]:,.0f}명<extra></extra>"
+))
 box_fig.update_layout(height=610, margin=dict(l=15, r=15, t=20, b=15), showlegend=False,
                       xaxis_title="총선 시기", yaxis_title="선거구 인구(명)")
 box_fig.update_yaxes(showgrid=True, gridcolor="rgba(120,120,120,0.22)", tickformat=",", tickmode="linear", dtick=10000)
