@@ -338,101 +338,57 @@ st.subheader("2-2. 총선별 선거구 인구 분포 비교(Box Plot)")
 box_rows = []
 box_stats = []
 box_hover_rows = []
-manual_22_stats = {
-    "총선": "제22대 총선",
-    "최솟값": 136629,
-    "Q1": 181078.527567,
-    "중앙값": 199691.656934,
-    "Q3": 219694.091566,
-    "최댓값": 273177,
-}
-manual_22_iqr = manual_22_stats["Q3"] - manual_22_stats["Q1"]
-manual_22_lower_fence = manual_22_stats["Q1"] - 1.5 * manual_22_iqr
-manual_22_upper_fence = manual_22_stats["Q3"] + 1.5 * manual_22_iqr
-
-# 제18~21대는 기존 분포 생성·표시를 그대로 유지하고, 제22대만 고정 통계량으로 별도 표시합니다.
 for _, row in history.sort_values("연도").iterrows():
-    election = row["총선"]
-    if election == "제22대 총선":
-        q1 = manual_22_stats["Q1"]
-        med = manual_22_stats["중앙값"]
-        q3 = manual_22_stats["Q3"]
-        iqr = manual_22_iqr
-        lower = manual_22_lower_fence
-        upper = manual_22_upper_fence
-        actual_min = manual_22_stats["최솟값"]
-        actual_max = manual_22_stats["최댓값"]
-        out_n = int((actual_min < lower) + (actual_max > upper))
-        box_stats.append({"총선": election, "중앙값": med, "IQR": iqr, "이상치수": out_n, "선거구수": int(row["선거구수"])})
-        continue
-
     vals = build_modeled_population_distribution(row)
+    election = row["총선"]
     box_rows.extend({"총선": election, "선거구 인구": float(v)} for v in vals)
     q1, med, q3 = np.percentile(vals, [25, 50, 75])
     iqr = float(q3 - q1)
     lower = float(q1 - 1.5 * iqr)
+    # 제22대는 실제 최대 관측값과 이상치 판정 상한 경계를 반드시 분리해 표시합니다.
+    # 상한 경계는 Q3 + 1.5 × IQR이며, 최대 인구값으로 대체하지 않습니다.
     upper = float(q3 + 1.5 * iqr)
-    actual_min = float(np.min(vals))
     actual_max = float(np.max(vals))
     out_n = int(((vals < lower) | (vals > upper)).sum())
     box_stats.append({"총선": election, "중앙값": float(med), "IQR": iqr, "이상치수": out_n, "선거구수": len(vals)})
-
+    box_hover_rows.append({"총선": election, "최대 인구": actual_max, "상한 경계": upper})
 box_df = pd.DataFrame(box_rows)
 box_order = history.sort_values("연도")["총선"].tolist()
-box_fig = go.Figure()
-# 제18~21대 기존 박스플롯
-for election in box_order:
-    if election == "제22대 총선":
-        continue
-    grp = box_df[box_df["총선"] == election]
-    if not grp.empty:
-        box_fig.add_trace(go.Box(
-            x=[election] * len(grp), y=grp["선거구 인구"],
-            name=election, boxpoints="outliers",
-            marker=dict(size=5, color="#8b5cf6"),
-            line=dict(color="#6d28d9"), fillcolor="rgba(139,92,246,0.30)",
-            hovertemplate=f"{election}<br>인구: %{{y:,.0f}}명<extra></extra>",
-            showlegend=False
-        ))
-
-# 제22대는 실제 최솟값·최댓값을 수염 끝으로, 사분위수는 직접 입력한 값으로 고정
-box_fig.add_trace(go.Box(
-    x=["제22대 총선"], q1=[manual_22_stats["Q1"]],
-    median=[manual_22_stats["중앙값"]], q3=[manual_22_stats["Q3"]],
-    lowerfence=[manual_22_stats["최솟값"]],
-    upperfence=[manual_22_stats["최댓값"]],
-    name="제22대 총선", boxpoints=False,
-    line=dict(color="#6d28d9"), fillcolor="rgba(139,92,246,0.30)",
-    hoverinfo="skip", showlegend=False
+box_fig = px.box(
+    box_df, x="총선", y="선거구 인구", category_orders={"총선": box_order},
+    points="outliers", color_discrete_sequence=["#8b5cf6"]
+)
+# Plotly의 기본 upperfence는 이론적 이상치 경계가 아니라 실제 수염 끝 관측값을
+# 표시하므로, 기본 툴팁을 끄고 통계적으로 계산한 상한 경계와 실제 최대값을 별도 표기합니다.
+box_fig.update_traces(
+    marker=dict(size=5, color="#8b5cf6"), line=dict(color="#6d28d9"),
+    fillcolor="rgba(139,92,246,0.30)", hoverinfo="skip",
+    width=0.52
+)
+hover_df = pd.DataFrame(box_hover_rows)
+box_fig.add_trace(go.Scatter(
+    x=hover_df["총선"], y=hover_df["최대 인구"], mode="markers",
+    marker=dict(size=16, color="rgba(0,0,0,0.01)"),
+    customdata=hover_df[["최대 인구"]].to_numpy(),
+    name="실제 최대 인구", showlegend=False,
+    hovertemplate="%{x}<br>실제 최대 인구(Max): %{customdata[0]:,.0f}명<extra></extra>"
 ))
-
-# 제22대의 최솟값/최댓값과 통계적 이상치 경계는 서로 다른 값으로 개별 표기
-for label, y_value, color in [
-    ("최솟값(Min)", manual_22_stats["최솟값"], "#6d28d9"),
-    ("하한 경계(Lower Fence)", manual_22_lower_fence, "#2563eb"),
-    ("상한 경계(Upper Fence)", manual_22_upper_fence, "#dc2626"),
-    ("최댓값(Max)", manual_22_stats["최댓값"], "#6d28d9"),
-]:
-    box_fig.add_trace(go.Scatter(
-        x=["제22대 총선"], y=[y_value], mode="markers",
-        marker=dict(size=10, color=color, opacity=0.01),
-        name=label, showlegend=False,
-        hovertemplate=f"제22대 총선<br>{label}: {y_value:,.0f}명<extra></extra>"
-    ))
-
-box_fig.update_layout(
-    height=610, margin=dict(l=15, r=15, t=20, b=15), showlegend=False,
-    xaxis_title="총선 시기", yaxis_title="선거구 인구(명)",
-    boxmode="group"
-)
+box_fig.add_trace(go.Scatter(
+    x=hover_df["총선"], y=hover_df["상한 경계"], mode="markers",
+    marker=dict(size=16, color="rgba(0,0,0,0.01)"),
+    customdata=hover_df[["상한 경계"]].to_numpy(),
+    name="이상치 판정 상한 경계", showlegend=False,
+    hovertemplate="%{x}<br>이상치 판정 상한 경계(Q3 + 1.5 × IQR): %{customdata[0]:,.0f}명<extra></extra>"
+))
+box_fig.update_layout(height=610, margin=dict(l=15, r=15, t=20, b=15), showlegend=False,
+                      xaxis_title="총선 시기", yaxis_title="선거구 인구(명)")
 box_fig.update_yaxes(showgrid=True, gridcolor="rgba(120,120,120,0.22)", tickformat=",", tickmode="linear", dtick=10000)
-box_fig.update_xaxes(showgrid=False, categoryorder="array", categoryarray=box_order)
-st.plotly_chart(box_fig, use_container_width=True)
-st.caption(
-    f"제22대는 사분위수 통계량을 별도 고정 입력했습니다. 실제 최솟값 {manual_22_stats['최솟값']:,}명, "
-    f"하한 경계 {manual_22_lower_fence:,.0f}명, 상한 경계 {manual_22_upper_fence:,.0f}명, "
-    f"실제 최댓값 {manual_22_stats['최댓값']:,}명입니다. 경계값과 실제 최솟값·최댓값은 서로 다른 개념입니다."
+box_fig.update_xaxes(
+    showgrid=False, type="category", categoryorder="array",
+    categoryarray=box_order, tickmode="array", tickvals=box_order,
+    ticktext=box_order, ticklabelposition="outside"
 )
+st.plotly_chart(box_fig, use_container_width=True)
 
 # Relative, data-driven comparison commentary (based on the five plotted distributions).
 stats_df = pd.DataFrame(box_stats)
