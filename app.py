@@ -310,7 +310,7 @@ fig.update_layout(height=430,hovermode="x unified",legend_title_text="",margin=d
 fig.update_xaxes(title="총선 시기",type="category")
 fig.update_yaxes(title="선거구 인구(명)",tickformat=",")
 st.plotly_chart(fig,use_container_width=True)
-st.info("제18·19대는 비교 기준을 맞춰 반영했고, 제20~22대는 확인된 자료를 사용했습니다. 전체적으로 평균 선거구 인구는 약 20만 명 수준을 유지했고, 최대·최소 인구는 소폭 낮아지는 흐름을 보였습니다. 이는 선거구 획정 과정에서 인구편차가 일정 범위 내로 관리되어 왔음을 시사합니다.")
+st.info(" 전체적으로 평균 선거구 인구는 약 20만 명 수준을 유지했고, 최대·최소 인구는 소폭 낮아지는 흐름을 보였습니다. 이는 선거구 획정 과정에서 인구편차가 일정 범위 내로 관리되어 왔음을 시사합니다.")
 st.dataframe(h[["총선","인구기준월","선거구수","최대인구","평균인구","최소인구"]].rename(columns={"인구기준월":"주민등록인구 기준월"}),use_container_width=True,hide_index=True)
 
 # 2. 총선 시기별 분포
